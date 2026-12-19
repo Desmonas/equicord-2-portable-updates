@@ -44,7 +44,16 @@ jobs:
           if ((Get-FileHash -LiteralPath $archive).Hash.ToLowerInvariant() -ne '57d7696d271601f166819438419ef2c4eda098ace1fc85142e531be69e6a9446') { throw 'Source archive checksum mismatch.' }
           $root = Join-Path $env:RUNNER_TEMP 'eq-release-source'
           Expand-Archive -LiteralPath $archive -DestinationPath $root
-          & (Join-Path $root 'scripts/build-windows.ps1') -RepoRoot $root -BuildRoot (Join-Path $env:RUNNER_TEMP 'eq-src') -FeedDir (Join-Path $env:RUNNER_TEMP 'eq-out')
+          $runner = Join-Path $root 'scripts/build-windows.ps1'
+          $code = [IO.File]::ReadAllText($runner)
+          $baseLine = 'Assert-Key $upstreamSha'
+          $testLine = '& node plugins/voice-inline-selftest.cjs'
+          if (!$code.Contains($baseLine) -or !$code.Contains($testLine)) { throw 'Unexpected verified runner layout.' }
+          $testFix = 'Push-Location -LiteralPath plugins; try { & node voice-inline-selftest.cjs } finally { Pop-Location }'
+          $baseFix = $baseLine + [Environment]::NewLine + '$env:EQUICORD_PORTABLE_BASE = $upstreamSha'
+          $env:EQUICORD_PORTABLE_FEED = "https://raw.githubusercontent.com/$env:GITHUB_REPOSITORY/update-feed/manifest.json"
+          [IO.File]::WriteAllText($runner, $code.Replace($baseLine, $baseFix).Replace($testLine, $testFix))
+          & $runner -RepoRoot $root -BuildRoot (Join-Path $env:RUNNER_TEMP 'eq-src') -FeedDir (Join-Path $env:RUNNER_TEMP 'eq-out')
       - name: Stage verified Windows package
         if: steps.windows.outputs.changed == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
