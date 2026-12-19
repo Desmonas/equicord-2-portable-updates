@@ -52,7 +52,10 @@ jobs:
           $testFix = 'Push-Location -LiteralPath plugins; try { & node voice-inline-selftest.cjs } finally { Pop-Location }'
           $baseFix = $baseLine + [Environment]::NewLine + '$env:EQUICORD_PORTABLE_BASE = $upstreamSha'
           $env:EQUICORD_PORTABLE_FEED = "https://raw.githubusercontent.com/$env:GITHUB_REPOSITORY/update-feed/manifest.json"
-          [IO.File]::WriteAllText($runner, $code.Replace($baseLine, $baseFix).Replace($testLine, $testFix))
+          $suiteLine = '& cargo test --locked -p equicord-loader --lib'
+          if (!$code.Contains($suiteLine)) { throw 'Unexpected full test command.' }
+          $suiteFix = '& (Join-Path $env:GITHUB_WORKSPACE ''.github/verify-portable-windows.ps1'')'
+          [IO.File]::WriteAllText($runner, $code.Replace($baseLine, $baseFix).Replace($testLine, $testFix).Replace($suiteLine, $suiteFix))
           & $runner -RepoRoot $root -BuildRoot (Join-Path $env:RUNNER_TEMP 'eq-src') -FeedDir (Join-Path $env:RUNNER_TEMP 'eq-out')
       - name: Stage verified Windows package
         if: steps.windows.outputs.changed == 'true'
