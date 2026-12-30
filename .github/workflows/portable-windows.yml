@@ -41,7 +41,7 @@ jobs:
              Write-Host 'No approved source archive yet; no publication.'
              exit 0
           }
-          if ((Get-FileHash -LiteralPath $archive).Hash.ToLowerInvariant() -ne '57d7696d271601f166819438419ef2c4eda098ace1fc85142e531be69e6a9446') { throw 'Source archive checksum mismatch.' }
+          if ((Get-FileHash -LiteralPath $archive).Hash.ToLowerInvariant() -ne 'c7e163b979d03326d3530eaf54d5e8988888d4a087d69a177afb5b49d95a37d5') { throw 'Source archive checksum mismatch.' }
           $root = Join-Path $env:RUNNER_TEMP 'eq-release-source'
           Expand-Archive -LiteralPath $archive -DestinationPath $root
           $runner = Join-Path $root 'scripts/build-windows.ps1'
