@@ -1,9 +1,9 @@
 {
-  "platform": "windows-x64",
-  "url": "https://raw.githubusercontent.com/Desmonas/equicord-2-portable-updates/update-feed/equicord-49b9d616d3b7629313bcf70dcaa2d998e3be6c2c-f36173c6858e.dll",
-  "bytes": 41937408,
-  "upstream": "49b9d616d3b7629313bcf70dcaa2d998e3be6c2c",
   "channel": "equicord-portable-v1",
   "schema": 1,
-  "sha256": "ff87561ddfd37310604801cb00d6bfb44c73cf6386410a2285acf61493c0477b"
+  "platform": "windows-x64",
+  "url": "https://raw.githubusercontent.com/Desmonas/equicord-2-portable-updates/update-feed/equicord-49b9d616d3b7629313bcf70dcaa2d998e3be6c2c-b0a7cfe5ff17.dll",
+  "upstream": "49b9d616d3b7629313bcf70dcaa2d998e3be6c2c",
+  "sha256": "614fee75ce5bb59db63c73a62f78ae42b95fa1fb5866581414f231baec5bca73",
+  "bytes": 32053248
 }
