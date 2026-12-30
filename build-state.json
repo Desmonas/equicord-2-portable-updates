@@ -1,5 +1,6 @@
 {
-  "upstream": "49b9d616d3b7629313bcf70dcaa2d998e3be6c2c",
-  "source": "b0a7cfe5ff17d4ae6ba04e7982a6a98253d566c8",
-  "schema": 1
+  "sequence": 19,
+  "schema": 1,
+  "source": "2ea724547e3dc9a3eb6d1066ce1c4d8c116b76f4",
+  "upstream": "49b9d616d3b7629313bcf70dcaa2d998e3be6c2c"
 }
