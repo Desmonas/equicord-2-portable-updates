@@ -46,7 +46,7 @@ jobs:
              Write-Host 'No approved source archive yet; no publication.'
              exit 0
           }
-          if ((Get-FileHash -LiteralPath $archive).Hash.ToLowerInvariant() -ne '202ee826c468b4f829864c39d015e22b8b84789298cfb2192619e9ef8159d302') { throw 'Source archive checksum mismatch.' }
+          if ((Get-FileHash -LiteralPath $archive).Hash.ToLowerInvariant() -ne '4101df8154ba0446f50f2685fc7719949db2f44792e058a78797cbdcaca43268') { throw 'Source archive checksum mismatch.' }
           $root = Join-Path $env:RUNNER_TEMP 'eq-release-source'
           Expand-Archive -LiteralPath $archive -DestinationPath $root
           $runner = Join-Path $root 'scripts/build-windows.ps1'
@@ -95,7 +95,11 @@ jobs:
           c = Path("candidate")
           m = json.loads((c/"manifest.json").read_text())
           b = json.loads((c/"build-state.json").read_text())
-          assert set(m) == {"schema","platform","channel","upstream","url","bytes","sha256"}
+          assert set(m) == {"schema","platform","channel","upstream","source","sequence","url","bytes","sha256"}
+          assert set(b) == {"schema","upstream","source","sequence"}
+          sequence = int(os.environ["GITHUB_RUN_NUMBER"])
+          assert 0 < sequence <= 2**63-1 and type(m["sequence"]) is int and m["sequence"] == sequence and type(b["sequence"]) is int and b["sequence"] == sequence
+          assert m["source"] == b["source"] == os.environ["GITHUB_SHA"]
           assert m["schema"] == b["schema"] == 1
           assert m["platform"] == "windows-x64" and m["channel"] == "equicord-portable-v1"
           assert isinstance(m["upstream"],str) and re.fullmatch("[0-9a-f]{40}",m["upstream"])
@@ -131,6 +135,27 @@ jobs:
             git -C feed checkout --quiet --detach FETCH_HEAD
           else
             git -C feed checkout --quiet --orphan update-feed
+          fi
+          # Read the checked-out feed atomically before replacing it. Old schema-1 feeds can migrate once.
+          if [[ -n "$existing" ]]; then
+            python3 - <<'PY'
+          from pathlib import Path
+          import json, os, re
+          feed = Path("feed")
+          old = json.loads((feed/"build-state.json").read_text())
+          manifest = json.loads((feed/"manifest.json").read_text())
+          candidate = json.loads(Path("candidate/build-state.json").read_text())
+          incoming = json.loads(Path("candidate/manifest.json").read_text())
+          assert old["schema"] == manifest["schema"] == 1
+          assert re.fullmatch("[0-9a-f]{40}", old["source"]) and re.fullmatch("[0-9a-f]{40}", old["upstream"])
+          assert manifest["upstream"] == old["upstream"] and manifest["channel"] == "equicord-portable-v1" and manifest["platform"] == "windows-x64"
+          name = f"equicord-{old['upstream']}-{old['source'][:12]}.dll"
+          assert manifest["url"] == f"https://raw.githubusercontent.com/{os.environ['GITHUB_REPOSITORY']}/update-feed/{name}"
+          if "sequence" in old or "sequence" in manifest or "source" in manifest:
+              assert type(old["sequence"]) is int and 0 < old["sequence"] <= 2**63-1
+              assert type(manifest["sequence"]) is int and manifest["sequence"] == old["sequence"] and manifest["source"] == old["source"]
+              assert candidate["sequence"] > old["sequence"] or (candidate == old and incoming == manifest), "Stale or inconsistent release; previous feed kept."
+          PY
           fi
           if [[ -e feed/$package_name ]]; then
             cmp "candidate/$package_name" "feed/$package_name"
