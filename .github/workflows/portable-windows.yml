@@ -8,6 +8,11 @@ on:
     paths:
       - ".github/workflows/portable-windows.yml"
       - "release-source.zip"
+# Keep every legacy 32 MiB updater eligible. After friends explicitly adopt the bridge,
+# the repository Actions variable EQUICORD_PORTABLE_MAX_MIB may be set to 95.
+# The new client accepts up to 95 MiB with exact hash/length and PE checks.
+env:
+  EQUICORD_PORTABLE_MAX_MIB: ${{ vars.EQUICORD_PORTABLE_MAX_MIB || '32' }}
 permissions:
   contents: read
 concurrency:
@@ -41,7 +46,7 @@ jobs:
              Write-Host 'No approved source archive yet; no publication.'
              exit 0
           }
-          if ((Get-FileHash -LiteralPath $archive).Hash.ToLowerInvariant() -ne 'c7e163b979d03326d3530eaf54d5e8988888d4a087d69a177afb5b49d95a37d5') { throw 'Source archive checksum mismatch.' }
+          if ((Get-FileHash -LiteralPath $archive).Hash.ToLowerInvariant() -ne '683710df757027e4ad361821c6a29bbefc4947f4cd29734f348b8406c7210fbd') { throw 'Source archive checksum mismatch.' }
           $root = Join-Path $env:RUNNER_TEMP 'eq-release-source'
           Expand-Archive -LiteralPath $archive -DestinationPath $root
           $runner = Join-Path $root 'scripts/build-windows.ps1'
@@ -100,7 +105,9 @@ jobs:
           assert set(x.name for x in c.iterdir()) == {name,"manifest.json","build-state.json"}
           p = c/name
           size = p.stat().st_size
-          assert type(m["bytes"]) is int and m["bytes"] == size and 10000 <= size <= 95*1024*1024
+          cap = os.environ.get("EQUICORD_PORTABLE_MAX_MIB", "32")
+          assert cap in ("32", "95"), "Invalid portable limit; use 32 until bridge is adopted."
+          assert type(m["bytes"]) is int and m["bytes"] == size and 10000 <= size <= int(cap)*1024*1024, "Candidate exceeds configured legacy/portable limit; previous feed kept."
           with p.open("rb") as f:
               assert hashlib.file_digest(f,"sha256").hexdigest() == m["sha256"]
               f.seek(0)

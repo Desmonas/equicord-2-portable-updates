@@ -9,7 +9,9 @@ const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/st
 const esbuild=require('esbuild');
 const data={channel_id:'100',message_id:'200',read_state_type:0};
 const sent=[], notices=[];
-let plug, button, confirm, loggedIn=true, removed=0;
+let plug, button, confirm, loggedIn=true, removed=0, snapshots=0;
+const timers=[];
+const runTimers=()=>{while(timers.length)timers.shift()();};
 const deps={
  '@api/HeaderBar':{addHeaderBarButton(id,entry){assert.equal(id,'read-all-toolbar');button=entry;return ()=>{removed++;button=undefined;};}},
  '@api/RestAPI':{RestAPI:{async post(call){sent.push(JSON.parse(JSON.stringify(call)));return {ok:true,status:200,headers:{'x-ratelimit-remaining':'1'}};}}},
@@ -22,9 +24,9 @@ const deps={
 };
 const {code}=esbuild.transformSync(fs.readFileSync('readAllNotificationsButton/index.ts','utf8'),{loader:'ts',format:'cjs'});
 const mod={exports:{}};
-vm.runInNewContext(code,{exports:mod.exports,module:mod,require(id){assert(Object.hasOwn(deps,id),id);return deps[id];},equicord:{stores:{serverUnreadCandidates(){return [data];}}},console,setTimeout(){}});
+vm.runInNewContext(code,{exports:mod.exports,module:mod,require(id){assert(Object.hasOwn(deps,id),id);return deps[id];},equicord:{stores:{serverUnreadCandidates(){snapshots++;return [data];}}},console,setTimeout(fn){timers.push(fn);}});
 (async()=>{
- plug.start();assert(button);assert.equal(button.location,'headerbar');
+ plug.start();runTimers();assert.equal(snapshots,0,"ReadAll startup must not scan");plug.gateway.READY();runTimers();assert.equal(snapshots,0,"ReadAll READY must not scan");assert(button);assert.equal(button.location,'headerbar');
  loggedIn=false;button.onClick();assert.equal(confirm,undefined);assert.equal(sent.length,0);
  loggedIn=true;button.onClick();assert(confirm);assert.equal(sent.length,0);
  confirm.onConfirm();await new Promise(resolve=>setImmediate(resolve));
@@ -64,6 +66,61 @@ Push-Location -LiteralPath 'plugins'
 try {
   $platformTest | node -
   if ($LASTEXITCODE -ne 0) { throw 'Portable PlatformIndicators test failed.' }
+} finally { Pop-Location }
+
+# Verify the paired MemberCount text/tooltip does not repeat the costly guild snapshot.
+$memberCountTest = @'
+const assert=require("node:assert/strict"),fs=require("node:fs"),vm=require("node:vm"),path=require("node:path");
+const {stripTypeScriptTypes}=require("node:module");
+const N=100, m=20;
+const guilds=Array.from({length:N},(_,i)=>({id:"g"+i,member_count:100+i,approximate_presence_count:30+i}));
+const channels=new Map(guilds.map(g=>[g.id,Array.from({length:m},(_,i)=>({id:g.id+"-c"+i,type:i%4===0?0:i%4===1?13:2,allow:i%5!==0,guild_id:g.id}))]));
+function evaluate(file){
+    let plugin,settings;
+    let requests={guild:0,channels:0,permissions:0,voices:0};
+    const slots=new Map(), outputs=[];
+    const env={
+      definePluginSettings(def){settings={store:Object.fromEntries(Object.entries(def).map(([k,v])=>[k,v.default]))};return settings;},
+      addMemberListItem(id,meta,gid){slots.set(gid,meta);outputs.push(["add",id,gid,meta]);return ()=>slots.delete(gid);},
+      updateMemberListItem(id,meta,gid){slots.set(gid,meta);outputs.push(["update",id,gid,meta]);},
+      ChannelStore:{getChannels(gid){requests.channels++;return channels.get(gid)??[];},getChannel(id){return {guild_id:"g0"};}},
+      GuildStore:{getGuild(gid){requests.guild++;return guilds.find(g=>g.id===gid);},getGuilds(){return guilds;}},
+      PermissionStore:{can(_permission,ch){requests.permissions++;return ch.allow;}},
+      SelectedChannelStore:{getChannelId:()=>"g0-c1"},
+      VoiceStateStore:{getVoiceStatesForChannel(id){requests.voices++;return id.endsWith("1")?[1,2,3]:id.endsWith("2")?[1]:[];}},
+      Devs:{},PermissionsBits:{VIEW_CHANNEL:1024n},definePlugin(p){plugin=p;},OptionType:{BOOLEAN:0},
+    };
+    const code=fs.readFileSync(file,"utf8").replace(/^import[^\n]*\n/gm,"");
+    vm.runInNewContext(stripTypeScriptTypes(code,{mode:"transform"}),env);
+    const stats=[];
+    const exercise=(label,fn)=>{requests={guild:0,channels:0,permissions:0,voices:0};fn();stats.push({label,...requests});};
+    exercise("start",()=>plugin.start());
+    assert.equal(slots.size,N);
+    exercise("READY",()=>plugin.gateway.READY({guilds}));
+    assert.equal(slots.size,N);
+    exercise("VOICE_STATE_UPDATE",()=>plugin.gateway.VOICE_STATE_UPDATE({guild_id:"g0"}));
+    exercise("ONLINE_GUILD_MEMBER_COUNT_UPDATE",()=>plugin.gateway.ONLINE_GUILD_MEMBER_COUNT_UPDATE({guild_id:"g0",count:12}));
+    settings.store.voiceActivity=false;
+    exercise("voice disabled refresh",()=>plugin.gateway.GUILD_UPDATE({id:"g0"}));
+    assert.ok(!slots.get("g0").tooltip.includes("in voice"));
+    plugin.stop();
+    assert.equal(slots.size,0);
+    return {stats,outputs:JSON.parse(JSON.stringify(outputs))};
+}
+const result=evaluate("memberCount/index.ts");
+assert.deepEqual(result.stats,[
+ {label:"start",guild:101,channels:101,permissions:1515,voices:1212},
+ {label:"READY",guild:101,channels:101,permissions:1515,voices:1212},
+ {label:"VOICE_STATE_UPDATE",guild:1,channels:1,permissions:15,voices:12},
+ {label:"ONLINE_GUILD_MEMBER_COUNT_UPDATE",guild:1,channels:1,permissions:15,voices:12},
+ {label:"voice disabled refresh",guild:1,channels:0,permissions:0,voices:0}
+]);
+console.log("PASS: MemberCount one snapshot per slot, correct event refresh and cleanup.");
+'@
+Push-Location -LiteralPath 'plugins'
+try {
+  $memberCountTest | node -
+  if ($LASTEXITCODE -ne 0) { throw 'Portable MemberCount performance test failed.' }
 } finally { Pop-Location }
 
 # The current official upstream suite passes. Only the two previously validated
